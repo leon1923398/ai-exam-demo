@@ -369,3 +369,4 @@ svg.ring { width: 112px; height: 112px; }
 .skip:focus { left: 0; outline: 2px solid var(--brand-deep); outline-offset: 2px; }
 /* 知识点行首列不被挤断 */
 .bar-row > .small:first-child { min-width: 84px; white-space: nowrap; }
+.small.bad-text { color: var(--bad); }
