@@ -5,6 +5,16 @@
 (function (root) {
   'use strict';
 
+  /* 可复现随机：同一 seed 出同一套题，便于追溯与回归 */
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
   /* ---------------- 停用词表 ---------------- */
   const BAD_EDGE = new Set(('的了着过把被让使对向从与和或而且并则其之在是以称来为于由当就都也还又再才只仅' +
     '更很最太非常已将要会能可何怎哪谁啥这那此该各每某另其用行责').split(''));
@@ -173,6 +183,8 @@
   };
 
   function buildPaper(text, cfg, _noCap) {
+    const seed = (cfg && cfg.seed) || 1;
+    const rnd = mulberry32(seed);
     cfg = Object.assign({
       choice: { n: 5, score: 3 },
       blank: { n: 3, score: 2 },
@@ -195,10 +207,11 @@
     const qs = [];
     const used = new Set();
     const anyUse = (s) => qs.some((q) => q.source === s);
-    const shuffle = (arr) => {
+    const shuffle = (arr, R) => {
+      const rand = R || rnd;
       const a = arr.slice();
       for (let i = a.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
+        const j = Math.floor(rand() * (i + 1));
         [a[i], a[j]] = [a[j], a[i]];
       }
       return a;
@@ -226,9 +239,9 @@
       if (wrong.length < 3) continue;
       choiceCand.push({ s, t: b.t, wrong });
     }
-    shuffle(choiceCand).slice(0, cfg.choice.n).forEach((c) => {
+    shuffle(choiceCand, rnd).slice(0, cfg.choice.n).forEach((c) => {
       if (anyUse(c.s)) return;
-      const opts = shuffle([c.t, ...c.wrong]);
+      const opts = shuffle([c.t, ...c.wrong], rnd);
       qs.push({
         id: makeId('q'), type: 'choice', score: Number(cfg.choice.score) || 3,
         stem: c.s.replace(c.t, '＿＿＿＿＿'),
@@ -249,7 +262,7 @@
       if (!b) continue;
       blankCand.push({ s, t: b.t });
     }
-    shuffle(blankCand).slice(0, cfg.blank.n).forEach((c) => {
+    shuffle(blankCand, rnd).slice(0, cfg.blank.n).forEach((c) => {
       if (anyUse(c.s)) return;
       qs.push({
         id: makeId('q'), type: 'blank', score: Number(cfg.blank.score) || 2,
@@ -268,12 +281,12 @@
       const b = bestTerm(s);
       if (!b) continue;
       const others = pool.filter((t) => t !== b.t && [...t].length === [...b.t].length);
-      const fake = others.length ? others[Math.floor(Math.random() * others.length)] : null;
+      const fake = others.length ? others[Math.floor(rnd() * others.length)] : null;
       judgeCand.push({ s, t: b.t, fake });
     }
-    shuffle(judgeCand).slice(0, cfg.judge.n).forEach((c) => {
+    shuffle(judgeCand, rnd).slice(0, cfg.judge.n).forEach((c) => {
       if (anyUse(c.s)) return;
-      const makeFalse = c.fake && Math.random() < 0.5;
+      const makeFalse = c.fake && rnd() < 0.5;
       const stem = makeFalse ? c.s.replace(c.t, c.fake) : c.s;
       qs.push({
         id: makeId('q'), type: 'judge', score: Number(cfg.judge.score) || 2,
@@ -302,7 +315,7 @@
       if (kps.length < 2) continue;
       shortCand.push({ s, subj, kps });
     }
-    shuffle(shortCand).slice(0, cfg.short.n).forEach((c) => {
+    shuffle(shortCand, rnd).slice(0, cfg.short.n).forEach((c) => {
       if (anyUse(c.s)) return;
       qs.push({
         id: makeId('q'), type: 'short', score: Number(cfg.short.score) || 6,
@@ -320,6 +333,7 @@
       id: makeId('paper'),
       title: cfg.title || '材料自测卷',
       difficulty: cfg.difficulty,
+      seed,
       duration: Number(cfg.duration) || 30,
       passLine: Number(cfg.passLine) || 60,
       questions: qs,
