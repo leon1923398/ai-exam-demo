@@ -92,15 +92,32 @@ IP 地址是网络层用来标识主机的逻辑地址，IPv4 地址长度为 32
   };
 
   /* ---------------- 持久化 ---------------- */
+  function setSaveState(kind, detail) {
+    const el = document.getElementById('save-state');
+    if (!el) return;
+    const map = {
+      saving: ['保存中…', 'small muted'],
+      saved: ['已自动保存', 'small muted'],
+      failed: ['保存失败：' + (detail || '浏览器存储不可用'), 'small bad-text'],
+    };
+    const [txt, cls] = map[kind] || map.saved;
+    el.textContent = txt;
+    el.className = cls;
+  }
+
   function save() {
-    S.savedAt = Date.now();
+    setSaveState('saving');
     try {
       localStorage.setItem(LS, JSON.stringify({
         v: 2, view: S.view, step: S.step, doc: S.doc, config: S.config,
         paper: S.paper, answers: S.answers, flags: S.flags,
         attempt: S.attempt, result: S.result, history: S.history.slice(0, 40),
       }));
+      S.savedAt = Date.now();
+      setSaveState('saved');
     } catch (err) {
+      /* 配额满或隐私模式：必须让用户看见，不能假装已保存 */
+      setSaveState('failed', err && err.name === 'QuotaExceededError' ? '本机存储已满' : '浏览器拒绝写入');
       console.warn('保存失败', err);
     }
   }
@@ -122,6 +139,16 @@ IP 地址是网络层用来标识主机的逻辑地址，IPv4 地址长度为 32
       console.warn('恢复失败', err);
       return false;
     }
+  }
+
+  /* 同一份材料永远出同一套题：seed 由正文哈希决定，写入试卷便于追溯 */
+  function seedOf(text) {
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i++) {
+      h ^= text.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return Math.abs(h >>> 0) % 90000 + 10000;
   }
 
   const resetPaper = () => {
@@ -307,7 +334,7 @@ IP 地址是网络层用来标识主机的逻辑地址，IPv4 地址长度为 32
               <div class="stat"><div class="v">${st ? st.sentences : '—'}</div><div class="k">可出题句</div></div>
               <div class="stat"><div class="v">${terms || '—'}</div><div class="k">候选术语</div></div>
             </div>
-            ${S.doc ? `<div class="notice mt small">${S.doc.text.slice(0, 180).replace(/\s+/g, ' ')}…</div>` : `<div class="notice mt small">载入材料后这里显示前几百字，确认内容没解析错。</div>`}
+            ${S.doc ? `<div class="notice mt small">${esc(S.doc.text.slice(0, 180).replace(/\s+/g, ' '))}…</div>` : `<div class="notice mt small">载入材料后这里显示前几百字，确认内容没解析错。</div>`}
             <div class="row" style="margin-top:14px;justify-content:flex-end;gap:8px">
               ${S.doc ? `<button class="btn ghost" data-act="clear-doc">重新选材料</button>` : ''}
               <button class="btn primary" data-act="to-step" data-i="2" ${S.doc ? '' : 'disabled'}>下一步：组卷</button>
@@ -378,11 +405,11 @@ IP 地址是网络层用来标识主机的逻辑地址，IPv4 地址长度为 32
           <div class="card card-pad">
             <div class="row-between" style="margin-bottom:10px"><b class="small">本次配置</b><span class="small muted">实时预估</span></div>
             <div class="grid-4" style="grid-template-columns:1fr 1fr;gap:8px">
-              <div class="stat"><div class="v">${want}</div><div class="k">题目数</div></div>
-              <div class="stat"><div class="v">${total}</div><div class="k">总分</div></div>
+              <div class="stat"><div class="v" id="cfg-want">${want}</div><div class="k">题目数</div></div>
+              <div class="stat"><div class="v" id="cfg-total">${total}</div><div class="k">总分</div></div>
             </div>
-            ${cap ? `<div class="mt small muted">材料能力上限：单选 ${cap.choice} · 填空 ${cap.blank} · 判断 ${cap.judge} · 简答 ${cap.short}</div>` : ''}
-            ${gaps.length ? `<div class="notice warn mt small"><div>有题型超出材料能力：${gaps.map((g) => `${g.label}要 ${c[g.k].n} 道、最多 ${cap[g.k] || 0} 道`).join('；')}。<br>生成时会自动少出，并在预览页提示补救方式。</div></div>` : ''}
+            <div id="cfg-cap">${cap ? `<div class="mt small muted">材料能力上限：单选 ${cap.choice} · 填空 ${cap.blank} · 判断 ${cap.judge} · 简答 ${cap.short}</div>` : ''}</div>
+            <div id="cfg-gap">${gaps.length ? `<div class="notice warn mt small"><div>有题型超出材料能力：${gaps.map((g) => `${g.label}要 ${c[g.k].n} 道、最多 ${cap[g.k] || 0} 道`).join('；')}。<br>生成时会自动少出，并在预览页提示补救方式。</div></div>` : ''}</div>
           </div>
           <div class="card card-pad">
             <b class="small">出题规则</b>
@@ -411,7 +438,7 @@ IP 地址是网络层用来标识主机的逻辑地址，IPv4 地址长度为 32
         <div>
           <h1>${esc(p.title)}</h1>
           <p class="muted small" style="margin-top:6px">
-            ${p.questions.length} 题 · 总分 ${p.totalScore} · 时长 ${p.duration} 分钟 · 及格线 ${p.passLine}% · 难度 ${DIFF_LABEL[p.difficulty] || p.difficulty}
+            ${p.questions.length} 题 · 总分 ${p.totalScore} · 时长 ${p.duration} 分钟 · 及格线 ${p.passLine}% · 难度 ${DIFF_LABEL[p.difficulty] || p.difficulty} · 生成种子 <span class="mono">${p.seed || '—'}</span>
           </p>
         </div>
         <div class="row">
@@ -531,7 +558,7 @@ IP 地址是网络层用来标识主机的逻辑地址，IPv4 地址长度为 32
       body = `<input class="input" data-act="fill" data-qid="${q.id}" value="${esc(a || '')}" placeholder="在此填写答案" autocomplete="off">`;
     } else {
       const len = (a || '').length;
-      body = `<textarea class="ta" data-act="fill" data-qid="${q.id}" placeholder="按要点作答，评分会按关键点覆盖给分"><span></span>${esc(a || '')}</textarea>
+      body = `<textarea class="ta" data-act="fill" data-qid="${q.id}" placeholder="按要点作答，评分会按关键点覆盖给分">${esc(a || '')}</textarea>
         <div class="small muted" style="text-align:right;margin-top:4px"><span data-count="${q.id}">${len}</span> 字</div>`;
     }
     return `<div class="q" id="q-${q.id}" data-qid="${q.id}">
@@ -607,7 +634,7 @@ IP 地址是网络层用来标识主机的逻辑地址，IPv4 地址长度为 32
         </div>
 
         <div class="mt-lg">
-          <b class="small">知识点表现</b>
+          <b class="small">考查维度表现</b>
           <div class="mt" style="display:flex;flex-direction:column;gap:10px">
             ${Object.entries(byTag).map(([tag, v]) => {
               const pct = v.f ? v.s / v.f : 0;
@@ -698,7 +725,7 @@ IP 地址是网络层用来标识主机的逻辑地址，IPv4 地址长度为 32
           <ul class="small muted" style="margin:10px 0 0;padding-left:18px;line-height:1.95">
             <li>不做 OCR：PDF、扫描件、图片进不来，只能复制文字后粘贴</li>
             <li>不调用模型：没有语义理解，同义改写的简答会被判低</li>
-            <li>不做真正的知识点体系：标签来自题型，不是知识图谱</li>
+            <li>不做真正的知识点体系：结果页的「考查维度」来自题型意图，不是知识点实体，本演示没有知识图谱</li>
             <li>没有账号与后端：数据只在这台电脑的浏览器里</li>
             <li>不生成比较、推理、计算类题目，只能做概念记忆与判断</li>
           </ul>
@@ -738,6 +765,7 @@ IP 地址是网络层用来标识主机的逻辑地址，IPv4 地址长度为 32
   function generate() {
     if (!S.doc) { toast('先载入材料'); return; }
     const cfg = JSON.parse(JSON.stringify(S.config));
+    cfg.seed = S.doc.seed || seedOf(S.doc.text);
     const paper = E.buildPaper(S.doc.text, cfg);
     if (!paper.questions.length) {
       modal({
@@ -817,12 +845,36 @@ IP 地址是网络层用来标识主机的逻辑地址，IPv4 地址长度为 32
   function stopTimer() { if (timerId) { clearInterval(timerId); timerId = null; } }
 
   /* ---------------- 事件 ---------------- */
+  const CFG_TYPES = [
+    { k: 'choice', label: '单选题' }, { k: 'blank', label: '填空题' },
+    { k: 'judge', label: '判断题' }, { k: 'short', label: '简答题' },
+  ];
+
+  /* 只更新右侧预估，不重绘整页：输入框不会失焦 */
+  function refreshConfigSummary() {
+    const c = S.config;
+    const want = CFG_TYPES.reduce((a, t) => a + (Number(c[t.k].n) || 0), 0);
+    const total = CFG_TYPES.reduce((a, t) => a + (Number(c[t.k].n) || 0) * (Number(c[t.k].score) || 0), 0);
+    const setV = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+    setV('cfg-want', want);
+    setV('cfg-total', total);
+    const capEl = document.getElementById('cfg-cap');
+    const gapEl = document.getElementById('cfg-gap');
+    if (!capEl || !gapEl || !S.doc) return;
+    const cap = E.estimateCapacity(S.doc.text, c);
+    capEl.innerHTML = `<div class="mt small muted">材料能力上限：单选 ${cap.choice} · 填空 ${cap.blank} · 判断 ${cap.judge} · 简答 ${cap.short}</div>`;
+    const gaps = CFG_TYPES.filter((t) => (Number(c[t.k].n) || 0) > (cap[t.k] || 0));
+    gapEl.innerHTML = gaps.length
+      ? `<div class="notice warn mt small"><div>有题型超出材料能力：${gaps.map((g) => `${g.label}要 ${c[g.k].n} 道、最多 ${cap[g.k] || 0} 道`).join('；')}。<br>生成时会自动少出，并在预览页提示补救方式。</div></div>`
+      : '';
+  }
+
   const cfgInput = (path, val) => {
     const [k, sub] = path.split('.');
     if (sub) S.config[k][sub] = Math.max(0, Number(val) || 0);
     else S.config[k] = typeof val === 'string' ? val : Number(val);
     save();
-    if (S.step === 2) render();
+    refreshConfigSummary();   // 局部更新预估，避免重绘把输入框焦点打断
   };
 
   function afterRender() {
@@ -849,14 +901,14 @@ IP 地址是网络层用来标识主机的逻辑地址，IPv4 地址长度为 32
     if (act === 'to-step') { S.step = Number(btn.dataset.i); save(); render(); return; }
     if (act === 'sample') {
       const k = btn.dataset.k;
-      S.doc = { name: k, text: SAMPLES[k], at: Date.now() };
+      S.doc = { name: k, text: SAMPLES[k], at: Date.now(), seed: seedOf(SAMPLES[k]) };
       resetPaper(); render(); toast(`已载入《${k}》，${E.stats(S.doc.text).chars} 字`);
       return;
     }
     if (act === 'use-paste') {
       const txt = ($('#paste') || {}).value || '';
       if (txt.trim().length < 120) { toast('至少粘贴 120 字，太短了抽不出题'); return; }
-      S.doc = { name: '粘贴的内容', text: txt.trim(), at: Date.now() };
+      S.doc = { name: '粘贴的内容', text: txt.trim(), at: Date.now(), seed: seedOf(txt.trim()) };
       resetPaper(); render(); toast(`已载入 ${txt.trim().length} 字`);
       return;
     }
@@ -926,6 +978,12 @@ IP 地址是网络层用来标识主机的逻辑地址，IPv4 地址长度为 32
       S.result.ratio = S.result.full ? S.result.score / S.result.full : 0;
       S.result.level = S.result.ratio >= 0.85 ? '优秀' : S.result.ratio >= 0.7 ? '良好' : S.result.ratio >= 0.6 ? '合格' : '待加强';
       S.result.wrongCount = S.result.items.filter((x) => x.verdict !== 'correct').length;
+      /* 历史摘要必须与人工终评一致，否则工作台显示的是旧机评分 */
+      const h = S.history[0];
+      if (h && h.id === S.paper.id) {
+        h.score = S.result.score; h.ratio = S.result.ratio;
+        h.manualAdjusted = true;
+      }
       save(); render(); toast(`已改为 ${v} 分，总分重算为 ${S.result.score}`);
       return;
     }
@@ -1022,7 +1080,7 @@ IP 地址是网络层用来标识主机的逻辑地址，IPv4 地址长度为 32
     reader.onload = () => {
       const text = String(reader.result || '');
       if (text.trim().length < 120) { toast('内容太少（不足 120 字），抽不出题'); return; }
-      S.doc = { name: file.name, text: text.trim(), at: Date.now() };
+      S.doc = { name: file.name, text: text.trim(), at: Date.now(), seed: seedOf(text.trim()) };
       resetPaper(); render();
       toast(`已载入 ${file.name}，${E.stats(text).chars} 字`);
     };
