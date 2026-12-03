@@ -424,7 +424,7 @@ function show(step) {
 function renderSamples() {
   $('#samples').innerHTML = Object.keys(SAMPLES).map((k) =>
     `<button class="sm-item" data-k="${esc(k)}">
-      <svg width="17" height="17" style="color:var(--muted);flex:none"><path d="M6 3h8l4 4v14H6V3Z"/><path d="M14 3v4h4"/></svg>
+      <svg viewBox="0 0 24 24" width="17" height="17" style="color:var(--muted);flex:none"><path d="M6 3h8l4 4v14H6V3Z"/><path d="M14 3v4h4"/></svg>
       <span><b>${esc(k)}</b><br><span>内置样例材料</span></span>
       <span class="spacer"></span><span class="small" style="color:var(--brand)">载入 →</span>
     </button>`).join('');
